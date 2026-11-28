@@ -11,7 +11,13 @@ VERSION: Final = "0.5.0"
 DOMAIN: Final = "heating_pid"
 
 # Platforms
-PLATFORMS: Final = [Platform.CLIMATE, Platform.SENSOR, Platform.NUMBER, Platform.BINARY_SENSOR]
+PLATFORMS: Final = [
+    Platform.CLIMATE,
+    Platform.SENSOR,
+    Platform.NUMBER,
+    Platform.BINARY_SENSOR,
+    Platform.SWITCH,
+]
 
 # Configuration keys - Heater
 CONF_HEATER_ENTITY: Final = "heater_entity"
@@ -37,6 +43,12 @@ CONF_IGNITION_HYSTERESIS: Final = "ignition_hysteresis"
 CONF_COOLDOWN_HYSTERESIS: Final = "cooldown_hysteresis"
 CONF_MIN_BURNER_RUNTIME: Final = "min_burner_runtime"
 CONF_MIN_BURNER_OFF_TIME: Final = "min_burner_off_time"
+
+# Configuration keys - Flow test (hydraulic balancing)
+CONF_FLOW_TEST_VALVES: Final = "flow_test_valves"
+CONF_FLOW_TEST_FLOW_TEMP: Final = "flow_test_flow_temp"
+CONF_FLOW_TEST_PUMP_DELAY: Final = "flow_test_pump_delay"
+CONF_FLOW_TEST_TIMEOUT: Final = "flow_test_timeout"
 
 # Configuration keys - Zones
 CONF_ZONES: Final = "zones"
@@ -71,6 +83,11 @@ DEFAULT_IGNITION_HYSTERESIS: Final = 5  # Ignition hysteresis (%)
 DEFAULT_COOLDOWN_HYSTERESIS: Final = 2.0  # Cooldown delta-T hysteresis (°C)
 DEFAULT_MIN_BURNER_RUNTIME: Final = 5  # Minimum burner runtime (minutes)
 DEFAULT_MIN_BURNER_OFF_TIME: Final = 3  # Minimum burner off time (minutes)
+
+# Default values - Flow test
+DEFAULT_FLOW_TEST_FLOW_TEMP: Final = 30.0  # Low setpoint that makes the boiler run its pump (°C)
+DEFAULT_FLOW_TEST_PUMP_DELAY: Final = 15  # Minutes between opening valves and starting pump
+DEFAULT_FLOW_TEST_TIMEOUT: Final = 120  # Minutes before the flow test switches itself off
 
 # Default values - Zone
 DEFAULT_WINDOW_DROP: Final = 5.0  # Setpoint reduction when window open (°C)

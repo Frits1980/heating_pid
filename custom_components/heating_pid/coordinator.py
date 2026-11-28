@@ -27,6 +27,10 @@ from .const import (
     CONF_AWAY_DELAY,
     CONF_COOLDOWN_HYSTERESIS,
     CONF_FLOW_TEMP_ENTITY,
+    CONF_FLOW_TEST_FLOW_TEMP,
+    CONF_FLOW_TEST_PUMP_DELAY,
+    CONF_FLOW_TEST_TIMEOUT,
+    CONF_FLOW_TEST_VALVES,
     CONF_HEATER_ENTITY,
     CONF_IGNITION_HYSTERESIS,
     CONF_KD,
@@ -62,6 +66,9 @@ from .const import (
     DEFAULT_AWAY_DELAY,
     DEFAULT_AWAY_TEMP,
     DEFAULT_COOLDOWN_HYSTERESIS,
+    DEFAULT_FLOW_TEST_FLOW_TEMP,
+    DEFAULT_FLOW_TEST_PUMP_DELAY,
+    DEFAULT_FLOW_TEST_TIMEOUT,
     DEFAULT_IGNITION_HYSTERESIS,
     DEFAULT_MIN_BURNER_OFF_TIME,
     DEFAULT_MIN_BURNER_RUNTIME,
@@ -81,6 +88,7 @@ from .const import (
     VALVE_MAINTENANCE_HOUR,
     VERSION,
 )
+from .flow_test import FlowTestController
 from .heater_controller import HeaterController
 from .pid import PIDController
 from .state_debouncer import StateDebouncer
@@ -283,6 +291,14 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._valve_min_on_time,
             self._valve_min_off_time,
         )
+        self.flow_test = FlowTestController(
+            hass,
+            self._heater_entity_id,
+            entry.data.get(CONF_FLOW_TEST_VALVES, []),
+            entry.data.get(CONF_FLOW_TEST_FLOW_TEMP, DEFAULT_FLOW_TEST_FLOW_TEMP),
+            entry.data.get(CONF_FLOW_TEST_PUMP_DELAY, DEFAULT_FLOW_TEST_PUMP_DELAY),
+            entry.data.get(CONF_FLOW_TEST_TIMEOUT, DEFAULT_FLOW_TEST_TIMEOUT),
+        )
 
         # Initialize state debouncer for event-driven updates
         self._state_debouncer = StateDebouncer(hass)
@@ -302,6 +318,9 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_shutdown(self) -> None:
         """Shutdown the coordinator and clean up resources."""
+        # Never leave valves forced open after unload/reload
+        await self.flow_test.async_stop()
+
         # Shutdown state debouncer (cancels event listeners)
         self._state_debouncer.shutdown()
 
@@ -529,6 +548,10 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             # Phase 3: Read all sensor states
             await self._read_sensor_states()
+
+            # Flow test pauses all boiler, valve and PID control
+            if await self.flow_test.async_apply(now):
+                return self._build_state_dict()
 
             # Phase 7: Apply smart synchronization
             self._apply_synchronization()
