@@ -5,12 +5,16 @@ All notable changes to the EMS Zone Master integration will be documented in thi
 ## [Unreleased]
 
 ### Added
+
 - **Away mode**: Automatic temperature reduction when nobody is home based on presence entity
 - **Zone away temperature**: Per-zone configuration for away mode target temperature
 - **Presence entity**: Global setting for tracking home/away state
 - **Away delay**: Configurable delay before activating away mode (default 30 minutes)
+- **Flow test switch** (`switch.*_flow_test`): For hydraulic balancing. Opens all configured test valves, starts the boiler pump after a delay (default 15 min) using a low flow setpoint (default 30°C), and pauses all automatic boiler, valve and PID control while on. Switches itself off after a timeout (default 120 min) and restores valves that were closed before. Configure via Options → Flow test.
+- Pytest test suite (`tests/`) using `pytest-homeassistant-custom-component`
 
 ### Changed
+
 - Improved type safety with proper type annotations throughout codebase
 - Added `types.py` for central type definitions
 - Mypy configuration in `pyproject.toml` for strict type checking
@@ -19,6 +23,8 @@ All notable changes to the EMS Zone Master integration will be documented in thi
 - Heater entities can now be configured via options flow
 
 ### Fixed
+
+- **Adaptive start never preheated**: the next schedule block's temperature was only read while the schedule was already on, so preheating before a block (and synchronized starts) never triggered. The full schedule is now fetched via `schedule.get_schedule` each cycle, so zones start early using their learned warmup factor.
 - Anti-windup logic now correctly includes D-term in potential output calculation
 - Integral windup issue that caused demand to stick at 100%
 - Integral values are now validated when restored from storage (max 300)
@@ -26,17 +32,20 @@ All notable changes to the EMS Zone Master integration will be documented in thi
 ## [0.5.0] - 2025-01-15
 
 ### Added
+
 - Quiet mode: Limits flow temperature during first heating block of the day
 - Quiet mode ramp-up: Gradual temperature increase over configurable time
 - Heater entities options step in configuration flow
 
 ### Fixed
+
 - Manual setpoint now correctly persists across schedule transitions
 - Schedule parser now handles `datetime.time` objects properly
 
 ## [0.4.0] - 2025-01-10
 
 ### Added
+
 - Smart synchronization: Coordinates zone starts to improve efficiency
 - Adaptive start preheating based on learned warmup factors
 - Schedule state tracking for manual setpoint expiration
@@ -44,6 +53,7 @@ All notable changes to the EMS Zone Master integration will be documented in thi
 ## [0.3.0] - 2025-01-05
 
 ### Added
+
 - Live PID tuning via number entities (Kp, Ki, Kd, Ke per zone)
 - Master status sensor with detailed system information
 - Target flow temperature sensor
@@ -52,6 +62,7 @@ All notable changes to the EMS Zone Master integration will be documented in thi
 ## [0.2.0] - 2024-12-20
 
 ### Added
+
 - Multi-zone temperature management
 - PID-based demand calculation
 - Schedule integration with Home Assistant schedule helpers
@@ -64,6 +75,7 @@ All notable changes to the EMS Zone Master integration will be documented in thi
 ## [0.1.0] - 2024-12-01
 
 ### Added
+
 - Initial release
 - Basic heater control via EMS-ESP
 - Single zone support

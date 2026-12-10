@@ -111,6 +111,7 @@
         "menu_options": {
           "heater_entities": "Heater Entities",
           "global_settings": "Adjust global settings",
+          "flow_test": "Flow test (balancing)",
           "add_zone": "Add a new heating zone",
           "manage_zones": "Manage existing zones"
         }
@@ -255,6 +256,22 @@
           "ke": "Boost when cold outside (typical: 0.01-0.03)",
           "zone_solar_drop": "Override global solar drop for this zone (leave empty to use global)",
           "zone_away_temp": "Target temperature when away mode activates (requires presence entity in global settings)"
+        }
+      },
+      "flow_test": {
+        "title": "Flow Test",
+        "description": "The Flow Test switch opens the selected valves, starts the boiler pump after a delay and pauses all automatic boiler and valve control until it is switched off.",
+        "data": {
+          "flow_test_valves": "Valves to open",
+          "flow_test_flow_temp": "Pump flow temperature",
+          "flow_test_pump_delay": "Pump start delay",
+          "flow_test_timeout": "Automatic switch-off"
+        },
+        "data_description": {
+          "flow_test_valves": "All zone valves that must be open while balancing",
+          "flow_test_flow_temp": "Low setpoint sent to the boiler so it runs its pump (the burner may fire gently)",
+          "flow_test_pump_delay": "Minutes to wait after opening the valves before starting the pump",
+          "flow_test_timeout": "Minutes after which the flow test stops by itself"
         }
       }
     }

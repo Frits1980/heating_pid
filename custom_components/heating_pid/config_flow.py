@@ -27,6 +27,10 @@ from .const import (
     CONF_AWAY_DELAY,
     CONF_COOLDOWN_HYSTERESIS,
     CONF_FLOW_TEMP_ENTITY,
+    CONF_FLOW_TEST_FLOW_TEMP,
+    CONF_FLOW_TEST_PUMP_DELAY,
+    CONF_FLOW_TEST_TIMEOUT,
+    CONF_FLOW_TEST_VALVES,
     CONF_HEATER_ENTITY,
     CONF_IGNITION_HYSTERESIS,
     CONF_KD,
@@ -60,6 +64,9 @@ from .const import (
     DEFAULT_AWAY_DELAY,
     DEFAULT_AWAY_TEMP,
     DEFAULT_COOLDOWN_HYSTERESIS,
+    DEFAULT_FLOW_TEST_FLOW_TEMP,
+    DEFAULT_FLOW_TEST_PUMP_DELAY,
+    DEFAULT_FLOW_TEST_TIMEOUT,
     DEFAULT_IGNITION_HYSTERESIS,
     DEFAULT_KD,
     DEFAULT_KE,
@@ -570,7 +577,13 @@ class EmsZoneMasterOptionsFlow(OptionsFlow):
         """
         return self.async_show_menu(
             step_id="init",
-            menu_options=["heater_entities", "global_settings", "add_zone", "manage_zones"],
+            menu_options=[
+                "heater_entities",
+                "global_settings",
+                "flow_test",
+                "add_zone",
+                "manage_zones",
+            ],
         )
 
     async def async_step_heater_entities(
@@ -790,6 +803,52 @@ class EmsZoneMasterOptionsFlow(OptionsFlow):
             data_schema=schema,
             errors=errors,
         )
+
+    async def async_step_flow_test(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Configure the flow-test (hydraulic balancing) switch."""
+        if user_input is not None:
+            new_data = {**self.config_entry.data, **user_input}
+            self.hass.config_entries.async_update_entry(self.config_entry, data=new_data)
+            return self.async_create_entry(title="", data={})
+
+        data = self.config_entry.data
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_FLOW_TEST_VALVES,
+                    default=data.get(CONF_FLOW_TEST_VALVES, []),
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain=["switch", "valve"], multiple=True)
+                ),
+                vol.Required(
+                    CONF_FLOW_TEST_FLOW_TEMP,
+                    default=data.get(CONF_FLOW_TEST_FLOW_TEMP, DEFAULT_FLOW_TEST_FLOW_TEMP),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=20, max=60, step=1, unit_of_measurement="°C"
+                    )
+                ),
+                vol.Required(
+                    CONF_FLOW_TEST_PUMP_DELAY,
+                    default=data.get(CONF_FLOW_TEST_PUMP_DELAY, DEFAULT_FLOW_TEST_PUMP_DELAY),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0, max=60, step=1, unit_of_measurement="min"
+                    )
+                ),
+                vol.Required(
+                    CONF_FLOW_TEST_TIMEOUT,
+                    default=data.get(CONF_FLOW_TEST_TIMEOUT, DEFAULT_FLOW_TEST_TIMEOUT),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=15, max=480, step=15, unit_of_measurement="min"
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(step_id="flow_test", data_schema=schema)
 
     async def async_step_add_zone(
         self, user_input: dict[str, Any] | None = None
