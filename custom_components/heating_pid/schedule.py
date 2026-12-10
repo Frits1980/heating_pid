@@ -207,14 +207,10 @@ class ScheduleReader:
                 # Get temperature from block's data field
                 data = block.get("data", {})
                 if isinstance(data, dict) and self.DATA_TEMP_KEY in data:
-                    try:
-                        return float(data[self.DATA_TEMP_KEY])
-                    except (ValueError, TypeError):
-                        _LOGGER.warning(
-                            "Invalid temp value in schedule data: %s",
-                            data.get(self.DATA_TEMP_KEY),
-                        )
-                # Block is active but no temp specified, use default
+                    parsed = _parse_temperature(data[self.DATA_TEMP_KEY])
+                    if parsed is not None:
+                        return parsed
+                # Block is active but no valid temp specified, use default
                 return self.default_setpoint
 
         return None
@@ -250,41 +246,6 @@ class ScheduleReader:
         tomorrow = now + timedelta(days=1)
         tomorrow_events = self._parse_schedule_events(tomorrow, state)
         return tomorrow_events[0] if tomorrow_events else None
-
-    def get_time_to_next_active(self, now: datetime | None = None) -> timedelta | None:
-        """Get time until the next schedule activation (start of heating period).
-
-        Uses HA's next_event attribute when schedule is currently off.
-
-        Args:
-            now: Current datetime, or None to use current time
-
-        Returns:
-            Time until next active period starts, or None if no schedule
-        """
-        if now is None:
-            now = dt_util.now()
-
-        state = self.hass.states.get(self.entity_id)
-        if state is None:
-            return None
-
-        # If schedule is already active, return 0
-        if state.state == "on":
-            return timedelta(0)
-
-        # Use HA's next_event attribute for the next transition
-        next_event = state.attributes.get("next_event")
-        if next_event is None:
-            return None
-
-        # next_event is already a datetime object from HA
-        if isinstance(next_event, datetime):
-            if next_event > now:
-                return next_event - now
-            return timedelta(0)
-
-        return None
 
     def get_time_to_next_event(self, now: datetime | None = None) -> timedelta | None:
         """Get time until the next scheduled event (start or end).
@@ -492,24 +453,31 @@ class ScheduleReader:
         if schedule_data is not None:
             self._schedule_data = schedule_data
 
-    def get_next_block_setpoint(self, now: datetime | None = None) -> float | None:
-        """Get the setpoint of the next scheduled block for adaptive start.
+    def get_next_setpoint(self) -> tuple[datetime, float] | None:
+        """Get the schedule's next transition and the setpoint it brings.
 
-        Reads the schedule cached by async_refresh().
-
-        Args:
-            now: Current datetime, or None to use current time
+        The transition time is HA's next_event; the setpoint is the block that
+        is active at that moment (from the cache filled by async_refresh), or
+        default_setpoint when the schedule turns off.
 
         Returns:
-            Temperature of the next block, or None if no schedule is cached
+            (transition time, setpoint), or None if unknown
         """
         if self._schedule_data is None:
             return None
 
-        if now is None:
-            now = dt_util.now()
+        state = self.hass.states.get(self.entity_id)
+        if state is None:
+            return None
 
-        return self._find_next_block_temp(now, self._schedule_data)
+        next_event = state.attributes.get("next_event")
+        if not isinstance(next_event, datetime):
+            return None
+
+        block_temp = self._get_block_temperature(next_event, self._schedule_data)
+        if block_temp is None:
+            return next_event, self.default_setpoint
+        return next_event, block_temp
 
     async def _fetch_full_schedule(self) -> dict[str, Any] | None:
         """Fetch full schedule data via schedule.get_schedule service.
@@ -529,53 +497,6 @@ class ScheduleReader:
                 return response[self.entity_id]
         except Exception as err:
             _LOGGER.warning("Failed to fetch schedule data for %s: %s", self.entity_id, err)
-        return None
-
-    def _find_next_block_temp(
-        self, now: datetime, schedule_data: dict[str, Any]
-    ) -> float | None:
-        """Find the temperature of the next schedule block.
-
-        Args:
-            now: Current datetime
-            schedule_data: Full schedule data from get_schedule service
-
-        Returns:
-            Temperature of next block, or None if not found
-        """
-        current_time = now.time()
-
-        # Check today first, then tomorrow
-        for day_offset in range(2):
-            check_date = now + timedelta(days=day_offset)
-            day_name = WEEKDAY_NAMES[check_date.weekday()]
-            day_blocks = schedule_data.get(day_name, [])
-
-            if not day_blocks:
-                continue
-
-            # Sort blocks by start time
-            sorted_blocks = sorted(
-                day_blocks,
-                key=lambda b: self._parse_time(b.get("from", "99:99:99")) or time(23, 59, 59)
-            )
-
-            for block in sorted_blocks:
-                from_time = self._parse_time(block.get("from", "00:00:00"))
-                if from_time is None:
-                    continue
-
-                # For today, only consider blocks that start after current time
-                # For tomorrow, consider all blocks
-                if day_offset == 0 and from_time <= current_time:
-                    continue
-
-                # Found the next block - get its temperature
-                data = block.get("data", {})
-                if isinstance(data, dict) and self.DATA_TEMP_KEY in data:
-                    return _parse_temperature(data[self.DATA_TEMP_KEY])
-                return self.default_setpoint
-
         return None
 
     async def is_first_block_of_day_async(self, now: datetime | None = None) -> bool:

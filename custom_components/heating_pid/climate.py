@@ -165,6 +165,8 @@ class EmsZoneClimate(CoordinatorEntity["EmsZoneMasterCoordinator"], ClimateEntit
         - warmup_factor: Learned minutes per degree
         - outdoor_compensation: Applied compensation factor
         - adaptive_start: Whether preheating is active
+        - adaptive_stop: Whether heating stopped early before a falling step
+        - cooldown_factor: Learned minutes per degree of passive cooling
         - sync_forced: Whether zone was forced to start early
         """
         return {
@@ -175,6 +177,8 @@ class EmsZoneClimate(CoordinatorEntity["EmsZoneMasterCoordinator"], ClimateEntit
             "window_open": self._zone.window_open,
             "manual_setpoint": self._zone.manual_setpoint,
             "adaptive_start": self._zone.adaptive_start_active,
+            "adaptive_stop": self._zone.adaptive_stop_active,
+            "cooldown_factor": round(self._zone.cooldown_factor, 1),
             "sync_forced": self._zone.sync_forced,
         }
 
