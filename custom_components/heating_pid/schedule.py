@@ -120,6 +120,7 @@ class ScheduleReader:
         self.hass = hass
         self.entity_id = entity_id
         self.default_setpoint = default_setpoint
+        self._schedule_data: dict[str, Any] | None = None
 
     def get_current_setpoint(self, now: datetime | None = None) -> float:
         """Get the setpoint for the current time.
@@ -481,52 +482,34 @@ class ScheduleReader:
 
         return state.state == "on"
 
-    async def get_next_block_setpoint_async(self, now: datetime | None = None) -> float | None:
-        """Get the setpoint of the next scheduled block (async version).
+    async def async_refresh(self) -> None:
+        """Refresh the cached full schedule used for next-block lookups.
 
-        Fetches full schedule data via schedule.get_schedule service to determine
-        the next block's temperature for adaptive start preheating.
+        Keeps the previous cache when the fetch fails, so a transient
+        service error does not disable adaptive start.
+        """
+        schedule_data = await self._fetch_full_schedule()
+        if schedule_data is not None:
+            self._schedule_data = schedule_data
+
+    def get_next_block_setpoint(self, now: datetime | None = None) -> float | None:
+        """Get the setpoint of the next scheduled block for adaptive start.
+
+        Reads the schedule cached by async_refresh().
 
         Args:
             now: Current datetime, or None to use current time
 
         Returns:
-            Temperature of next active block, or None if unavailable
+            Temperature of the next block, or None if no schedule is cached
         """
+        if self._schedule_data is None:
+            return None
+
         if now is None:
             now = dt_util.now()
 
-        # Try to get full schedule data
-        schedule_data = await self._fetch_full_schedule()
-        if schedule_data is None:
-            return None
-
-        # Find the next block after current time
-        return self._find_next_block_temp(now, schedule_data)
-
-    def get_next_block_setpoint(self, now: datetime | None = None) -> float | None:
-        """Get the setpoint of the next scheduled block (sync fallback).
-
-        Note: This sync version can only return the current block's temp from
-        entity attributes. For full next-block detection, use get_next_block_setpoint_async.
-
-        Args:
-            now: Current datetime, or None to use current time
-
-        Returns:
-            Temperature of current active block, or None if schedule is off
-        """
-        state = self.hass.states.get(self.entity_id)
-        if state is None:
-            return None
-
-        # If schedule is active, return current temp
-        if state.state == "on":
-            temp_value = state.attributes.get("temp")
-            if temp_value is not None:
-                return _parse_temperature(temp_value)
-
-        return None
+        return self._find_next_block_temp(now, self._schedule_data)
 
     async def _fetch_full_schedule(self) -> dict[str, Any] | None:
         """Fetch full schedule data via schedule.get_schedule service.

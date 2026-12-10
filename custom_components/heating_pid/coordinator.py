@@ -553,6 +553,9 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if await self.flow_test.async_apply(now):
                 return self._build_state_dict()
 
+            # Next-block setpoints for adaptive start and synchronization
+            await self._async_refresh_schedules()
+
             # Phase 7: Apply smart synchronization
             self._apply_synchronization()
 
@@ -651,6 +654,12 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return False
 
         return state.state == "on"
+
+    async def _async_refresh_schedules(self) -> None:
+        """Refresh each zone's cached schedule so the next block's setpoint is known."""
+        for zone in self.zones.values():
+            if zone.schedule_reader is not None:
+                await zone.schedule_reader.async_refresh()
 
     def _apply_synchronization(self) -> None:
         """Apply smart synchronization to coordinate zone heating starts.
