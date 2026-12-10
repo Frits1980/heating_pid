@@ -24,6 +24,7 @@ All notable changes to the EMS Zone Master integration will be documented in thi
 
 ### Fixed
 
+- **Adaptive start never preheated**: the next schedule block's temperature was only read while the schedule was already on, so preheating before a block (and synchronized starts) never triggered. The full schedule is now fetched via `schedule.get_schedule` each cycle, so zones start early using their learned warmup factor.
 - Anti-windup logic now correctly includes D-term in potential output calculation
 - Integral windup issue that caused demand to stick at 100%
 - Integral values are now validated when restored from storage (max 300)
