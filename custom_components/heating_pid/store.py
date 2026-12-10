@@ -50,6 +50,7 @@ class EmsZoneMasterStore:
         )
         self._data: dict[str, Any] = {
             "warmup_factors": {},
+            "cooldown_factors": {},
             "pid_integrals": {},
             "manual_setpoints": {},
             "pid_gains": {},
@@ -103,6 +104,14 @@ class EmsZoneMasterStore:
             self._data["warmup_factors"] = {}
         self._data["warmup_factors"][zone_name] = factor
         _LOGGER.debug("Updated warmup factor for %s: %.2f min/°C", zone_name, factor)
+
+    def get_cooldown_factor(self, zone_name: str) -> float | None:
+        """Get the stored passive cooldown factor (minutes per °C) for a zone."""
+        return self._data.get("cooldown_factors", {}).get(zone_name)
+
+    def set_cooldown_factor(self, zone_name: str, factor: float) -> None:
+        """Store the passive cooldown factor (minutes per °C) for a zone."""
+        self._data.setdefault("cooldown_factors", {})[zone_name] = factor
 
     def get_pid_integral(self, zone_name: str) -> float | None:
         """Get the stored PID integral for a zone.
@@ -163,6 +172,8 @@ class EmsZoneMasterStore:
         """
         if "warmup_factors" in self._data:
             self._data["warmup_factors"].pop(zone_name, None)
+        if "cooldown_factors" in self._data:
+            self._data["cooldown_factors"].pop(zone_name, None)
         if "pid_integrals" in self._data:
             self._data["pid_integrals"].pop(zone_name, None)
         if "manual_setpoints" in self._data:
