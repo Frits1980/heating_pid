@@ -105,6 +105,10 @@ SYNC_LOOK_AHEAD: Final = 45  # Time window for synchronization (minutes)
 MIN_EFFICIENT_DELTA_T: Final = 5.0  # Delta-T threshold for cooldown mode (°C)
 PERSISTENCE_INTERVAL: Final = 60  # State save frequency (minutes)
 INITIAL_WARMUP_GUESS: Final = 30.0  # Starting warmup factor (min/°C)
+INITIAL_COOLDOWN_GUESS: Final = 60.0  # Starting passive cooldown factor (min/°C)
+EARLY_STOP_ALLOWED_DROP: Final = 0.5  # Max drop below setpoint by a falling step (°C)
+MAX_EARLY_STOP: Final = 60  # Max minutes to stop heating before a falling step
+COOLDOWN_MEASURE_DROP: Final = 0.5  # Passive temperature drop per cooldown sample (°C)
 COORDINATOR_UPDATE_INTERVAL: Final = 30  # Data update interval (seconds)
 
 # Valve maintenance

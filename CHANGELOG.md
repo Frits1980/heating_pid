@@ -12,6 +12,8 @@ All notable changes to the EMS Zone Master integration will be documented in thi
 - **Away delay**: Configurable delay before activating away mode (default 30 minutes)
 - **Flow test switch** (`switch.*_flow_test`): For hydraulic balancing. Opens all configured test valves, starts the boiler pump after a delay (default 15 min) using a low flow setpoint (default 30°C), and pauses all automatic boiler, valve and PID control while on. Switches itself off after a timeout (default 120 min) and restores valves that were closed before. Configure via Options → Flow test.
 - Pytest test suite (`tests/`) using `pytest-homeassistant-custom-component`
+- **Preheat before every rising schedule step**: adaptive start now also works for a warmer block inside an active schedule (e.g. 18°C → 19°C at 13:30), not only when the schedule turns on.
+- **Early stop before falling steps**: before the schedule ends or steps to a cooler block, heating stops early so the room drops at most 0.5°C (`EARLY_STOP_ALLOWED_DROP`) by the step, capped at 60 min early. The lead time uses a learned passive cooldown factor (min/°C while the valve is closed and the window shut), persisted like the warmup factor. Climate entities expose `adaptive_stop` and `cooldown_factor`.
 
 ### Changed
 
@@ -24,6 +26,8 @@ All notable changes to the EMS Zone Master integration will be documented in thi
 
 ### Fixed
 
+- **Integration failed after HA restart**: when the boiler/sensor entities (EMS-ESP) were not loaded yet at startup, setup failed permanently and only re-submitting the Heater Entities form recovered it. Setup now raises `ConfigEntryNotReady`, so HA retries automatically until the entities exist. (Restores the fix from #3, lost when a Gitea mirror reset `main`.)
+- **Manual setpoint blocked morning preheat**: a manual setpoint (e.g. set by a night-mode automation) only ended when the schedule switched on, so preheating could never start before it. It now also ends as soon as preheating for the next schedule step starts.
 - **Adaptive start never preheated**: the next schedule block's temperature was only read while the schedule was already on, so preheating before a block (and synchronized starts) never triggered. The full schedule is now fetched via `schedule.get_schedule` each cycle, so zones start early using their learned warmup factor.
 - Anti-windup logic now correctly includes D-term in potential output calculation
 - Integral windup issue that caused demand to stick at 100%

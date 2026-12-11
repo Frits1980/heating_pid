@@ -79,6 +79,7 @@ from .const import (
     DEFAULT_VALVE_MIN_ON_TIME,
     DEFAULT_WINDOW_DROP,
     DOMAIN,
+    INITIAL_COOLDOWN_GUESS,
     INITIAL_WARMUP_GUESS,
     MIN_EFFICIENT_DELTA_T,
     PERSISTENCE_INTERVAL,
@@ -90,6 +91,7 @@ from .const import (
 )
 from .flow_test import FlowTestController
 from .heater_controller import HeaterController
+from .lookahead import CooldownTracker, LookaheadMode, lookahead_setpoint
 from .pid import PIDController
 from .state_debouncer import StateDebouncer
 from .store import EmsZoneMasterStore
@@ -152,17 +154,22 @@ class ZoneState:
         self.disabled: bool = False
         self.disabled_reason: str | None = None
         self.warmup_factor: float = INITIAL_WARMUP_GUESS
+        self.cooldown_factor: float = INITIAL_COOLDOWN_GUESS
         self.solar_drop: float | None = None  # Zone-specific solar drop (None = use global)
 
         # Schedule and adaptive start
         self.schedule_reader: ScheduleReader | None = None  # Set by coordinator if schedule configured
         self.adaptive_start_active: bool = False
+        self.adaptive_stop_active: bool = False  # Heating stopped early before a falling step
         self.sync_forced: bool = False  # Forced to start early due to synchronization
 
         # Warmup learning state
         self.warmup_started_at: datetime | None = None
         self.warmup_start_temp: float | None = None
         self.warmup_target_temp: float | None = None
+
+        # Passive cooldown learning (for early stop)
+        self.cooldown_tracker = CooldownTracker()
 
         # Valve maintenance
         self.last_valve_activity: datetime | None = None
@@ -346,6 +353,7 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for name, zone in self.zones.items():
             self.store.set_pid_integral(name, zone.pid.integral)
             self.store.set_warmup_factor(name, zone.warmup_factor)
+            self.store.set_cooldown_factor(name, zone.cooldown_factor)
             self.store.set_manual_setpoint(name, zone.manual_setpoint)
 
         await self.store.async_save()
@@ -417,6 +425,11 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             stored_warmup = self.store.get_warmup_factor(name)
             if stored_warmup is not None:
                 zone.warmup_factor = stored_warmup
+
+            # Restore cooldown factor from store
+            stored_cooldown = self.store.get_cooldown_factor(name)
+            if stored_cooldown is not None:
+                zone.cooldown_factor = stored_cooldown
 
             # Restore manual setpoint from store
             stored_manual = self.store.get_manual_setpoint(name)
@@ -691,15 +704,12 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if zone.schedule_reader.is_schedule_active(now) or zone.manual_setpoint is not None:
                 continue
 
-            # Get time to next scheduled active period
-            time_to_active = zone.schedule_reader.get_time_to_next_active(now)
-            if time_to_active is None:
+            # Next scheduled start and its setpoint (schedule is off here)
+            next_step = zone.schedule_reader.get_next_setpoint()
+            if next_step is None:
                 continue
-
-            # Calculate when this zone needs to start heating (with adaptive start)
-            target_temp = zone.schedule_reader.get_next_block_setpoint(now)
-            if target_temp is None:
-                continue
+            next_time, target_temp = next_step
+            time_to_active = max(next_time - now, timedelta(0))
 
             temp_delta = target_temp - zone.current_temp
 
@@ -880,10 +890,22 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         zone.manual_setpoint = None
                         zone.manual_setpoint_schedule_state = None
 
+            # A manual setpoint also ends once preheating for the next step starts
+            if zone.manual_setpoint is not None and zone.schedule_reader is not None:
+                self._scheduled_setpoint(zone, zone.schedule_reader, now)
+                if zone.adaptive_start_active:
+                    _LOGGER.info(
+                        "Zone %s: clearing manual setpoint (preheat for next step)",
+                        zone.name,
+                    )
+                    zone.manual_setpoint = None
+                    zone.manual_setpoint_schedule_state = None
+
             # Determine effective setpoint (priority: away > manual > schedule > default)
+            zone.adaptive_start_active = False
+            zone.adaptive_stop_active = False
             if self._away_mode_active:
                 zone.setpoint = zone.away_temp
-                zone.adaptive_start_active = False
                 _LOGGER.debug(
                     "Zone %s: away mode, using away temp %.1f°C",
                     zone.name,
@@ -891,60 +913,10 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
             elif zone.manual_setpoint is not None:
                 zone.setpoint = zone.manual_setpoint
-                zone.adaptive_start_active = False
             elif zone.schedule_reader is not None:
-                # Get scheduled setpoint
-                scheduled_setpoint = zone.schedule_reader.get_current_setpoint(now)
-
-                # Check for adaptive start or sync-forced preheat
-                if not zone.schedule_reader.is_schedule_active(now):
-                    # Currently in setback period, check if we need to preheat
-                    time_to_active = zone.schedule_reader.get_time_to_next_active(now)
-                    # Get the target temp from the next schedule block
-                    target_temp = zone.schedule_reader.get_next_block_setpoint(now)
-
-                    if time_to_active is not None and target_temp is not None:
-                        temp_delta = target_temp - zone.current_temp
-
-                        if zone.sync_forced:
-                            # Forced by synchronization - start heating now
-                            zone.adaptive_start_active = True
-                            zone.setpoint = target_temp
-                            _LOGGER.debug(
-                                "Zone %s: sync-forced preheat to %.1f°C",
-                                zone.name,
-                                target_temp,
-                            )
-                        elif temp_delta > 0:
-                            preheat_minutes = temp_delta * zone.warmup_factor
-                            preheat_time = timedelta(minutes=preheat_minutes)
-
-                            # Start preheating if within preheat window
-                            if time_to_active <= preheat_time:
-                                zone.adaptive_start_active = True
-                                zone.setpoint = target_temp
-                                _LOGGER.debug(
-                                    "Zone %s: adaptive start activated, "
-                                    "preheating %.1f°C in %.0f min",
-                                    zone.name,
-                                    temp_delta,
-                                    time_to_active.total_seconds() / 60,
-                                )
-                            else:
-                                zone.adaptive_start_active = False
-                                zone.setpoint = scheduled_setpoint
-                        else:
-                            zone.adaptive_start_active = False
-                            zone.setpoint = scheduled_setpoint
-                    else:
-                        zone.adaptive_start_active = False
-                        zone.setpoint = scheduled_setpoint
-                else:
-                    zone.adaptive_start_active = False
-                    zone.setpoint = scheduled_setpoint
+                zone.setpoint = self._scheduled_setpoint(zone, zone.schedule_reader, now)
             else:
                 zone.setpoint = zone.default_setpoint
-                zone.adaptive_start_active = False
 
             # Apply window drop if window is open
             effective_setpoint = zone.setpoint
@@ -983,6 +955,7 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             # Track warmup for learning
             self._track_warmup_learning(zone, effective_setpoint, now)
+            self._track_cooldown_learning(zone, now)
 
             _LOGGER.debug(
                 "Zone %s: temp=%.1f, setpoint=%.1f, demand=%.1f%%, adaptive=%s",
@@ -992,6 +965,50 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 zone.demand,
                 zone.adaptive_start_active,
             )
+
+    def _scheduled_setpoint(
+        self, zone: ZoneState, reader: ScheduleReader, now: datetime
+    ) -> float:
+        """Return the schedule setpoint, moved ahead of the next step when needed.
+
+        Preheats before a rising step (warmup factor) and stops heating early
+        before a falling step (cooldown factor). Sets the zone's adaptive
+        start/stop flags accordingly.
+        """
+        scheduled_setpoint = reader.get_current_setpoint(now)
+        next_step = reader.get_next_setpoint()
+        if next_step is None or zone.current_temp is None:
+            return scheduled_setpoint
+        next_time, next_setpoint = next_step
+
+        if zone.sync_forced:
+            # Forced by synchronization - start heating now
+            zone.adaptive_start_active = True
+            _LOGGER.debug(
+                "Zone %s: sync-forced preheat to %.1f°C", zone.name, next_setpoint
+            )
+            return next_setpoint
+
+        setpoint, mode = lookahead_setpoint(
+            scheduled_setpoint=scheduled_setpoint,
+            next_setpoint=next_setpoint,
+            time_to_next=next_time - now,
+            current_temp=zone.current_temp,
+            warmup_factor=zone.warmup_factor,
+            cooldown_factor=zone.cooldown_factor,
+        )
+        zone.adaptive_start_active = mode is LookaheadMode.PREHEAT
+        zone.adaptive_stop_active = mode is LookaheadMode.EARLY_STOP
+        if mode is not LookaheadMode.NONE:
+            _LOGGER.debug(
+                "Zone %s: %s, %.1f -> %.1f°C at %s",
+                zone.name,
+                mode,
+                scheduled_setpoint,
+                next_setpoint,
+                next_time.strftime("%H:%M"),
+            )
+        return setpoint
 
     def _track_warmup_learning(
         self, zone: ZoneState, target_setpoint: float, now: datetime
@@ -1066,6 +1083,26 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 zone.warmup_started_at = None
                 zone.warmup_start_temp = None
                 zone.warmup_target_temp = None
+
+    def _track_cooldown_learning(self, zone: ZoneState, now: datetime) -> None:
+        """Learn how fast a zone cools without heat, for early stop timing."""
+        if zone.current_temp is None:
+            return
+        passive = zone.demand == 0 and not zone.window_open
+        measured = zone.cooldown_tracker.update(now, zone.current_temp, passive)
+        if measured is None:
+            return
+
+        alpha = 0.3
+        old_factor = zone.cooldown_factor
+        zone.cooldown_factor = alpha * measured + (1 - alpha) * zone.cooldown_factor
+        _LOGGER.info(
+            "Zone %s: passive cooldown %.0f min/°C, factor: %.1f -> %.1f min/°C",
+            zone.name,
+            measured,
+            old_factor,
+            zone.cooldown_factor,
+        )
 
     async def _update_heater_control(self) -> None:
         """Calculate and apply heater control output.
