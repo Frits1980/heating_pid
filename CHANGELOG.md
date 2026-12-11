@@ -24,6 +24,7 @@ All notable changes to the EMS Zone Master integration will be documented in thi
 
 ### Fixed
 
+- **Integration failed after HA restart**: when the boiler/sensor entities (EMS-ESP) were not loaded yet at startup, setup failed permanently and only re-submitting the Heater Entities form recovered it. Setup now raises `ConfigEntryNotReady`, so HA retries automatically until the entities exist. (Restores the fix from #3, lost when a Gitea mirror reset `main`.)
 - **Adaptive start never preheated**: the next schedule block's temperature was only read while the schedule was already on, so preheating before a block (and synchronized starts) never triggered. The full schedule is now fetched via `schedule.get_schedule` each cycle, so zones start early using their learned warmup factor.
 - Anti-windup logic now correctly includes D-term in potential output calculation
 - Integral windup issue that caused demand to stick at 100%
