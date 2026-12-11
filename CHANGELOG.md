@@ -26,6 +26,7 @@ All notable changes to the EMS Zone Master integration will be documented in thi
 
 ### Fixed
 
+- **Manual setpoint blocked morning preheat**: a manual setpoint (e.g. set by a night-mode automation) only ended when the schedule switched on, so preheating could never start before it. It now also ends as soon as preheating for the next schedule step starts.
 - **Adaptive start never preheated**: the next schedule block's temperature was only read while the schedule was already on, so preheating before a block (and synchronized starts) never triggered. The full schedule is now fetched via `schedule.get_schedule` each cycle, so zones start early using their learned warmup factor.
 - Anti-windup logic now correctly includes D-term in potential output calculation
 - Integral windup issue that caused demand to stick at 100%
