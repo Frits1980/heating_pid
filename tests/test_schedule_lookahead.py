@@ -161,3 +161,32 @@ async def test_learns_cooldown_factor_while_cooling_without_heat(
 
     # Measured 80 min/°C, smoothed with alpha 0.3
     assert zone.cooldown_factor == 0.3 * 80.0 + 0.7 * INITIAL_COOLDOWN_GUESS
+
+
+async def test_manual_setpoint_ends_when_preheat_starts(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    # Night button set a manual 16°C; 1°C x 80 min needed, 60 min left
+    coordinator, zone = await _setup(hass, freezer, _local(5), _local(6), 17.0)
+    zone.manual_setpoint = 16.0
+    zone.manual_setpoint_schedule_state = False
+
+    coordinator._update_zone_demands(30.0)
+
+    assert zone.manual_setpoint is None
+    assert zone.adaptive_start_active is True
+    assert zone.setpoint == 18.0
+
+
+async def test_manual_setpoint_kept_until_preheat_is_due(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    # 0.5°C x 80 min = 40 min needed, 60 min left
+    coordinator, zone = await _setup(hass, freezer, _local(5), _local(6), 17.5)
+    zone.manual_setpoint = 16.0
+    zone.manual_setpoint_schedule_state = False
+
+    coordinator._update_zone_demands(30.0)
+
+    assert zone.manual_setpoint == 16.0
+    assert zone.setpoint == 16.0

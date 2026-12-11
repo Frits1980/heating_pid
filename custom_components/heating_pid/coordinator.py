@@ -890,6 +890,17 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         zone.manual_setpoint = None
                         zone.manual_setpoint_schedule_state = None
 
+            # A manual setpoint also ends once preheating for the next step starts
+            if zone.manual_setpoint is not None and zone.schedule_reader is not None:
+                self._scheduled_setpoint(zone, zone.schedule_reader, now)
+                if zone.adaptive_start_active:
+                    _LOGGER.info(
+                        "Zone %s: clearing manual setpoint (preheat for next step)",
+                        zone.name,
+                    )
+                    zone.manual_setpoint = None
+                    zone.manual_setpoint_schedule_state = None
+
             # Determine effective setpoint (priority: away > manual > schedule > default)
             zone.adaptive_start_active = False
             zone.adaptive_stop_active = False
