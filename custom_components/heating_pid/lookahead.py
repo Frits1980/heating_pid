@@ -1,49 +1,31 @@
-"""Look-ahead control around schedule steps.
-
-Before a rising step (schedule start or a warmer block) the zone switches to
-the next setpoint early enough to reach it on time, using the learned warmup
-factor (minutes per °C of heating).
+"""Early stop before falling schedule steps.
 
 Before a falling step (schedule end or a cooler block) the zone switches to
 the lower setpoint early, so heating stops while the room may only drop
 EARLY_STOP_ALLOWED_DROP by the time of the step. The lead time uses the
 learned cooldown factor (minutes per °C of passive cooling).
+
+Preheat before rising steps lives in preheat.py.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from enum import StrEnum
 
 from .const import COOLDOWN_MEASURE_DROP, EARLY_STOP_ALLOWED_DROP, MAX_EARLY_STOP
 
 
-class LookaheadMode(StrEnum):
-    """Which look-ahead action is active for a zone."""
-
-    NONE = "none"
-    PREHEAT = "preheat"
-    EARLY_STOP = "early_stop"
-
-
-def lookahead_setpoint(
+def early_stop_due(
     scheduled_setpoint: float,
     next_setpoint: float,
     time_to_next: timedelta,
-    current_temp: float,
-    warmup_factor: float,
     cooldown_factor: float,
-) -> tuple[float, LookaheadMode]:
-    """Return the setpoint to use now, given the schedule's next step."""
-    if next_setpoint > scheduled_setpoint:
-        warmup_minutes = max(next_setpoint - current_temp, 0.0) * warmup_factor
-        if time_to_next <= timedelta(minutes=warmup_minutes):
-            return next_setpoint, LookaheadMode.PREHEAT
-    elif next_setpoint < scheduled_setpoint:
-        lead_minutes = min(EARLY_STOP_ALLOWED_DROP * cooldown_factor, MAX_EARLY_STOP)
-        if time_to_next <= timedelta(minutes=lead_minutes):
-            return next_setpoint, LookaheadMode.EARLY_STOP
-    return scheduled_setpoint, LookaheadMode.NONE
+) -> bool:
+    """Return True when heating should already drop to the next, lower setpoint."""
+    if next_setpoint >= scheduled_setpoint:
+        return False
+    lead_minutes = min(EARLY_STOP_ALLOWED_DROP * cooldown_factor, MAX_EARLY_STOP)
+    return time_to_next <= timedelta(minutes=lead_minutes)
 
 
 class CooldownTracker:

@@ -91,8 +91,9 @@ from .const import (
 )
 from .flow_test import FlowTestController
 from .heater_controller import HeaterController
-from .lookahead import CooldownTracker, LookaheadMode, lookahead_setpoint
+from .lookahead import CooldownTracker, early_stop_due
 from .pid import PIDController
+from .preheat import StepPreheat
 from .state_debouncer import StateDebouncer
 from .store import EmsZoneMasterStore
 from .valve_manager import ValveManager
@@ -170,6 +171,9 @@ class ZoneState:
 
         # Passive cooldown learning (for early stop)
         self.cooldown_tracker = CooldownTracker()
+
+        # Preheat timing from measured heating time per schedule step
+        self.preheat = StepPreheat()
 
         # Valve maintenance
         self.last_valve_activity: datetime | None = None
@@ -354,6 +358,7 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.store.set_pid_integral(name, zone.pid.integral)
             self.store.set_warmup_factor(name, zone.warmup_factor)
             self.store.set_cooldown_factor(name, zone.cooldown_factor)
+            self.store.set_preheat_history(name, zone.preheat.history)
             self.store.set_manual_setpoint(name, zone.manual_setpoint)
 
         await self.store.async_save()
@@ -430,6 +435,9 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             stored_cooldown = self.store.get_cooldown_factor(name)
             if stored_cooldown is not None:
                 zone.cooldown_factor = stored_cooldown
+
+            # Restore measured heating times per schedule step
+            zone.preheat = StepPreheat(self.store.get_preheat_history(name))
 
             # Restore manual setpoint from store
             stored_manual = self.store.get_manual_setpoint(name)
@@ -971,8 +979,9 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> float:
         """Return the schedule setpoint, moved ahead of the next step when needed.
 
-        Preheats before a rising step (warmup factor) and stops heating early
-        before a falling step (cooldown factor). Sets the zone's adaptive
+        Preheats before a rising step (measured heating time of that step,
+        warmup factor as fallback) and stops heating early before a falling
+        step (cooldown factor). Sets the zone's adaptive
         start/stop flags accordingly.
         """
         scheduled_setpoint = reader.get_current_setpoint(now)
@@ -989,26 +998,42 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             return next_setpoint
 
-        setpoint, mode = lookahead_setpoint(
-            scheduled_setpoint=scheduled_setpoint,
-            next_setpoint=next_setpoint,
-            time_to_next=next_time - now,
+        time_to_next = next_time - now
+        fallback_minutes = max(next_setpoint - zone.current_temp, 0.0) * zone.warmup_factor
+        if zone.preheat.update(
+            now=now,
             current_temp=zone.current_temp,
-            warmup_factor=zone.warmup_factor,
-            cooldown_factor=zone.cooldown_factor,
-        )
-        zone.adaptive_start_active = mode is LookaheadMode.PREHEAT
-        zone.adaptive_stop_active = mode is LookaheadMode.EARLY_STOP
-        if mode is not LookaheadMode.NONE:
+            scheduled_setpoint=scheduled_setpoint,
+            next_time=dt_util.as_local(next_time),
+            next_setpoint=next_setpoint,
+            fallback_minutes=fallback_minutes,
+        ):
+            zone.adaptive_start_active = True
             _LOGGER.debug(
-                "Zone %s: %s, %.1f -> %.1f°C at %s",
+                "Zone %s: preheat, %.1f -> %.1f°C at %s",
                 zone.name,
-                mode,
                 scheduled_setpoint,
                 next_setpoint,
                 next_time.strftime("%H:%M"),
             )
-        return setpoint
+            return next_setpoint
+
+        if early_stop_due(
+            scheduled_setpoint=scheduled_setpoint,
+            next_setpoint=next_setpoint,
+            time_to_next=time_to_next,
+            cooldown_factor=zone.cooldown_factor,
+        ):
+            zone.adaptive_stop_active = True
+            _LOGGER.debug(
+                "Zone %s: early stop, %.1f -> %.1f°C at %s",
+                zone.name,
+                scheduled_setpoint,
+                next_setpoint,
+                next_time.strftime("%H:%M"),
+            )
+            return next_setpoint
+        return scheduled_setpoint
 
     def _track_warmup_learning(
         self, zone: ZoneState, target_setpoint: float, now: datetime
