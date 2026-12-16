@@ -30,7 +30,9 @@ from custom_components.heating_pid.coordinator import (
     ZoneState,
 )
 from custom_components.heating_pid.pid import PIDController
+from custom_components.heating_pid.preheat import StepPreheat
 from custom_components.heating_pid.schedule import WEEKDAY_NAMES, ScheduleReader
+from custom_components.heating_pid.store import EmsZoneMasterStore
 
 SCHEDULE = "schedule.first_floor"
 DEFAULT_SETPOINT = 15.0
@@ -190,3 +192,31 @@ async def test_manual_setpoint_kept_until_preheat_is_due(
 
     assert zone.manual_setpoint == 16.0
     assert zone.setpoint == 16.0
+
+
+async def test_preheat_start_follows_measured_heating_time_of_the_step(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    # Warmup factor alone would start now (80 min needed, 60 left); history says 30 min
+    coordinator, zone = await _setup(hass, freezer, _local(5), _local(6), 17.0)
+    zone.preheat = StepPreheat({"06:00@18": [20.0, 40.0]})
+
+    coordinator._update_zone_demands(30.0)
+    assert zone.adaptive_start_active is False
+
+    freezer.move_to(_local(5, 35))
+    coordinator._update_zone_demands(30.0)
+    assert zone.adaptive_start_active is True
+    assert zone.setpoint == 18.0
+
+
+async def test_step_heating_times_are_persisted(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    coordinator, zone = await _setup(hass, freezer, _local(5), _local(6), 17.0)
+    coordinator.store = EmsZoneMasterStore(hass)
+    zone.preheat = StepPreheat({"06:00@18": [42.0]})
+
+    await coordinator._do_persist_state()
+
+    assert coordinator.store.get_preheat_history("first_floor") == {"06:00@18": [42.0]}

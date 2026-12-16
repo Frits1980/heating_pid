@@ -17,6 +17,7 @@ All notable changes to the EMS Zone Master integration will be documented in thi
 
 ### Changed
 
+- **Preheat timing per schedule step**: each rising step (e.g. "07:30 → 18°C") now remembers its last 7 measured heating times (stored in `.storage/heating_pid.json`). Preheat starts the average of those times before the step and stops once the room reaches the step's temperature; the time is measured until the target is reached, also when that is after the step began. This replaces the live minutes-per-°C recalculation, which switched preheat off mid-way, ignored the slow start of underfloor heating and learned too-short warmup times. Steps without measurements yet still use the warmup factor.
 - Improved type safety with proper type annotations throughout codebase
 - Added `types.py` for central type definitions
 - Mypy configuration in `pyproject.toml` for strict type checking
