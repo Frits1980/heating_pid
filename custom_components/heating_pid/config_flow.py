@@ -25,6 +25,7 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_AWAY_DELAY,
+    CONF_BURNER_FLAME_ENTITY,
     CONF_COOLDOWN_HYSTERESIS,
     CONF_FLOW_TEMP_ENTITY,
     CONF_FLOW_TEST_FLOW_TEMP,
@@ -237,8 +238,9 @@ class EmsZoneMasterConfigFlow(ConfigFlow, domain=DOMAIN):
                     errors[entity_key] = "entity_not_found"
 
             # Validate optional entity if provided
-            if not _validate_entity_exists(self.hass, user_input.get(CONF_SOLAR_POWER_ENTITY)):
-                errors[CONF_SOLAR_POWER_ENTITY] = "entity_not_found"
+            for entity_key in (CONF_SOLAR_POWER_ENTITY, CONF_BURNER_FLAME_ENTITY):
+                if not _validate_entity_exists(self.hass, user_input.get(entity_key)):
+                    errors[entity_key] = "entity_not_found"
 
             if not errors:
                 self._data.update(user_input)
@@ -260,6 +262,9 @@ class EmsZoneMasterConfigFlow(ConfigFlow, domain=DOMAIN):
                 ),
                 vol.Optional(CONF_SOLAR_POWER_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor")
+                ),
+                vol.Optional(CONF_BURNER_FLAME_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="binary_sensor")
                 ),
             }
         )
@@ -607,10 +612,11 @@ class EmsZoneMasterOptionsFlow(OptionsFlow):
                 if entity_id and self.hass.states.get(entity_id) is None:
                     errors[key] = "entity_not_found"
 
-            # Validate optional solar entity
-            solar_entity = user_input.get(CONF_SOLAR_POWER_ENTITY)
-            if solar_entity and self.hass.states.get(solar_entity) is None:
-                errors[CONF_SOLAR_POWER_ENTITY] = "entity_not_found"
+            # Validate optional entities
+            for key in (CONF_SOLAR_POWER_ENTITY, CONF_BURNER_FLAME_ENTITY):
+                entity_id = user_input.get(key)
+                if entity_id and self.hass.states.get(entity_id) is None:
+                    errors[key] = "entity_not_found"
 
             if not errors:
                 # Merge with existing data and reload
@@ -651,6 +657,12 @@ class EmsZoneMasterOptionsFlow(OptionsFlow):
                 description={"suggested_value": self.config_entry.data.get(CONF_SOLAR_POWER_ENTITY)},
             ): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
+            ),
+            vol.Optional(
+                CONF_BURNER_FLAME_ENTITY,
+                description={"suggested_value": self.config_entry.data.get(CONF_BURNER_FLAME_ENTITY)},
+            ): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="binary_sensor")
             ),
         })
 
