@@ -41,6 +41,13 @@ If you have solar panels, this sensor monitors their power output. When solar pr
 
 Example: `sensor.solar_power_production`
 
+### Burner Flame (optional)
+**Optional** | Entity type: `binary_sensor`
+
+Shows when the boiler flame is burning. The efficiency cooldown then only judges delta-T after the flame has burned for 5 minutes, so it no longer pauses heating right after the boiler stops or relights its own flame. Strongly recommended.
+
+Example (EMS-ESP): `binary_sensor.boiler_burngas`
+
 ---
 
 ## Step 2: Temperature Limits

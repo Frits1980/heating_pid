@@ -11,7 +11,7 @@ from datetime import datetime
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from .const import MIN_EFFICIENT_DELTA_T
+from .cooldown import CooldownGuard
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,15 +72,14 @@ class HeaterController:
         self._quiet_mode_max_flow = quiet_mode_max_flow
         self._quiet_mode_ramp_minutes = quiet_mode_ramp_minutes
         self._ignition_hysteresis = ignition_hysteresis
-        self._cooldown_hysteresis = cooldown_hysteresis
         self._min_burner_runtime = min_burner_runtime
         self._min_burner_off_time = min_burner_off_time
 
         # Runtime state
         self._heater_was_active: bool = False
-        self._cooldown_active: bool = False
         self._burner_started_at: datetime | None = None
         self._burner_stopped_at: datetime | None = None
+        self._cooldown = CooldownGuard(min_egress, cooldown_hysteresis)
 
     def calculate_target_flow_temp(
         self,
@@ -90,6 +89,7 @@ class HeaterController:
         quiet_mode_active: bool,
         first_block_start_time: datetime | None,
         now: datetime,
+        flame_minutes: float | None = None,
     ) -> tuple[float, bool]:
         """Calculate target flow temperature from demand curve.
 
@@ -100,15 +100,14 @@ class HeaterController:
             quiet_mode_active: Whether quiet mode is active
             first_block_start_time: When first heating block started today
             now: Current time
+            flame_minutes: Minutes the flame has burned, or None without a flame sensor
 
         Returns:
             Tuple of (target_temperature, cooldown_active)
         """
-        # Check cooldown efficiency (delta-T too low = inefficient operation)
-        cooldown_active = self._check_cooldown(
-            flow_temp, return_temp, max_demand, self._heater_was_active
+        cooldown_active = self._cooldown.update(
+            flow_temp, return_temp, max_demand, self._heater_was_active, flame_minutes, now
         )
-        self._cooldown_active = cooldown_active
 
         # Determine effective ignition threshold with hysteresis
         if self._heater_was_active:
@@ -161,76 +160,6 @@ class HeaterController:
         )
 
         return target_temp, cooldown_active
-
-    def _check_cooldown(
-        self,
-        flow_temp: float | None,
-        return_temp: float | None,
-        max_demand: float,
-        heater_was_active: bool,
-    ) -> bool:
-        """Check if cooldown mode should be active.
-
-        Cooldown activates when delta-T is too low while actively heating,
-        indicating inefficient operation.
-
-        Args:
-            flow_temp: Current flow temperature
-            return_temp: Current return temperature
-            max_demand: Current demand level
-            heater_was_active: Whether heater was active last cycle
-
-        Returns:
-            True if cooldown should be active
-        """
-        if flow_temp is None or return_temp is None:
-            return False
-
-        delta_t = flow_temp - return_temp
-        boiler_is_responding = flow_temp >= self._min_egress
-
-        # Determine effective threshold with hysteresis
-        if self._cooldown_active:
-            # Exit cooldown if boiler is cold (not responding)
-            if not boiler_is_responding:
-                _LOGGER.info(
-                    "Exiting cooldown mode: boiler not responding (flow=%.1f°C < %.1f°C)",
-                    flow_temp,
-                    self._min_egress,
-                )
-                return False
-
-            # In cooldown - use higher threshold to exit (prevents oscillation)
-            exit_threshold = MIN_EFFICIENT_DELTA_T + self._cooldown_hysteresis
-            should_exit = delta_t >= exit_threshold
-
-            if should_exit:
-                _LOGGER.info(
-                    "Exiting cooldown mode: delta-T=%.1f°C >= %.1f°C threshold",
-                    delta_t,
-                    exit_threshold,
-                )
-                return False
-            else:
-                return True
-        else:
-            # Not in cooldown - check if should enter
-            should_enter = (
-                heater_was_active
-                and boiler_is_responding
-                and delta_t < MIN_EFFICIENT_DELTA_T
-                and max_demand > 0
-            )
-
-            if should_enter:
-                _LOGGER.info(
-                    "Entering cooldown mode: delta-T=%.1f°C < %.1f°C threshold",
-                    delta_t,
-                    MIN_EFFICIENT_DELTA_T,
-                )
-                return True
-            else:
-                return False
 
     def _get_effective_max_flow(
         self,
@@ -305,7 +234,7 @@ class HeaterController:
     @property
     def cooldown_active(self) -> bool:
         """Return whether cooldown mode is active."""
-        return self._cooldown_active
+        return self._cooldown.active
 
     @property
     def heater_was_active(self) -> bool:
