@@ -25,6 +25,7 @@ CONF_FLOW_TEMP_ENTITY: Final = "flow_temp_entity"
 CONF_RETURN_TEMP_ENTITY: Final = "return_temp_entity"
 CONF_OUTDOOR_TEMP_ENTITY: Final = "outdoor_temp_entity"
 CONF_SOLAR_POWER_ENTITY: Final = "solar_power_entity"
+CONF_BURNER_FLAME_ENTITY: Final = "burner_flame_entity"
 
 # Configuration keys - Global
 CONF_MIN_EGRESS: Final = "min_egress"
@@ -103,6 +104,8 @@ DEFAULT_KE: Final = 0.02  # Outdoor compensation gain
 # Timing constants
 SYNC_LOOK_AHEAD: Final = 45  # Time window for synchronization (minutes)
 MIN_EFFICIENT_DELTA_T: Final = 5.0  # Delta-T threshold for cooldown mode (°C)
+COOLDOWN_STEADY_FLAME_MINUTES: Final = 5  # Flame must burn this long before delta-T is judged
+MAX_COOLDOWN_MINUTES: Final = 15  # Cooldown always ends after this long
 PERSISTENCE_INTERVAL: Final = 60  # State save frequency (minutes)
 INITIAL_WARMUP_GUESS: Final = 30.0  # Starting warmup factor (min/°C)
 INITIAL_COOLDOWN_GUESS: Final = 60.0  # Starting passive cooldown factor (min/°C)

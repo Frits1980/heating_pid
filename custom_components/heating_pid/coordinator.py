@@ -25,6 +25,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_AWAY_DELAY,
+    CONF_BURNER_FLAME_ENTITY,
     CONF_COOLDOWN_HYSTERESIS,
     CONF_FLOW_TEMP_ENTITY,
     CONF_FLOW_TEST_FLOW_TEMP,
@@ -90,6 +91,7 @@ from .const import (
     VERSION,
 )
 from .flow_test import FlowTestController
+from .cooldown import flame_minutes
 from .heater_controller import HeaterController
 from .lookahead import CooldownTracker, early_stop_due
 from .pid import PIDController
@@ -227,6 +229,7 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._return_temp_entity_id: str = entry.data[CONF_RETURN_TEMP_ENTITY]
         self._outdoor_temp_entity_id: str = entry.data[CONF_OUTDOOR_TEMP_ENTITY]
         self._solar_power_entity_id: str | None = entry.data.get(CONF_SOLAR_POWER_ENTITY)
+        self._burner_flame_entity_id: str | None = entry.data.get(CONF_BURNER_FLAME_ENTITY)
         self._min_egress: float = entry.data[CONF_MIN_EGRESS]
         self._max_egress: float = entry.data[CONF_MAX_EGRESS]
         self._min_ignition_level: float = entry.data[CONF_MIN_IGNITION_LEVEL]
@@ -659,6 +662,12 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except (ValueError, TypeError):
             _LOGGER.warning("Invalid numeric state for %s: %s", entity_id, state.state)
             return None
+
+    def _get_flame_minutes(self, now: datetime) -> float | None:
+        """Return minutes the burner flame has burned, or None without a flame sensor."""
+        if not self._burner_flame_entity_id:
+            return None
+        return flame_minutes(self.hass.states.get(self._burner_flame_entity_id), now)
 
     def _get_binary_sensor_state(self, entity_id: str) -> bool:
         """Get boolean state from a binary sensor entity.
@@ -1154,6 +1163,7 @@ class EmsZoneMasterCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._quiet_mode_active,
             self._first_block_start_time,
             now,
+            flame_minutes=self._get_flame_minutes(now),
         )
 
         self._target_flow_temp = target_temp

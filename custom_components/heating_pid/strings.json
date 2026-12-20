@@ -9,14 +9,16 @@
           "flow_temp_entity": "Flow Temperature",
           "return_temp_entity": "Return Temperature",
           "outdoor_temp_entity": "Outdoor Temperature",
-          "solar_power_entity": "Solar Power (optional)"
+          "solar_power_entity": "Solar Power (optional)",
+          "burner_flame_entity": "Burner Flame (optional)"
         },
         "data_description": {
           "heater_entity": "The number entity that controls your boiler's target water temperature",
           "flow_temp_entity": "Measures water temperature leaving the boiler",
           "return_temp_entity": "Measures water temperature returning to the boiler",
           "outdoor_temp_entity": "Used to adjust heating based on weather conditions",
-          "solar_power_entity": "Reduces heating when solar panels produce enough power"
+          "solar_power_entity": "Reduces heating when solar panels produce enough power",
+          "burner_flame_entity": "Shows when the boiler flame burns. Prevents false low delta-T pauses right after the flame stops"
         }
       },
       "global": {
@@ -124,14 +126,16 @@
           "flow_temp_entity": "Flow Temperature",
           "return_temp_entity": "Return Temperature",
           "outdoor_temp_entity": "Outdoor Temperature",
-          "solar_power_entity": "Solar Power (optional)"
+          "solar_power_entity": "Solar Power (optional)",
+          "burner_flame_entity": "Burner Flame (optional)"
         },
         "data_description": {
           "heater_entity": "The number entity that controls your boiler's target water temperature",
           "flow_temp_entity": "Measures water temperature leaving the boiler",
           "return_temp_entity": "Measures water temperature returning to the boiler",
           "outdoor_temp_entity": "Used to adjust heating based on weather conditions",
-          "solar_power_entity": "Reduces heating when solar panels produce enough power"
+          "solar_power_entity": "Reduces heating when solar panels produce enough power",
+          "burner_flame_entity": "Shows when the boiler flame burns. Prevents false low delta-T pauses right after the flame stops"
         }
       },
       "manage_zones": {
